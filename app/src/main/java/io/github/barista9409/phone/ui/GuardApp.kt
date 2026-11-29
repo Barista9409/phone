@@ -82,7 +82,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class Page(val title: String) { BLOCKED("拒否した着信"), ALLOW("許可リスト"), ABOUT("このアプリについて") }
+private enum class Page(val title: String) { BLOCKED("ブロックした着信"), ALLOW("許可リスト"), ABOUT("このアプリについて") }
 
 private val SafeGreen = Color(0xFF1E8E5A)
 private val AlertRed = Color(0xFFC62828)
@@ -141,7 +141,7 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        StatusHero(screening && contactsOk, prefs.blockForeignUnknown)
+        StatusHero(screening, prefs.blockForeignUnknown)
 
         // 直すべきこと
         if (!screening) {
@@ -154,7 +154,7 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
         if (!contactsOk) {
             FixCard(
                 "連絡先の許可がありません",
-                "知り合いかどうか分からないため、海外番号の拒否を止めています。",
+                "今は海外からの着信をすべてブロックしています（許可リストの番号は通します）。許可すると、電話帳にある海外の知り合いは通すようになります。",
                 "許可する",
             ) { activity.requestMissingPermissions() }
         }
@@ -170,9 +170,12 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
         }
 
         StatsRow(log)
-        RecordingGuide()
-        ProtectionSettings(prefs)
         RecentBlocked(log, onAll = { onOpen(Page.BLOCKED) })
+        ProtectionSettings(prefs)
+
+        Text("その他", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        OtherSettings(prefs)
+        RecordingGuide()
 
         Card(Modifier.fillMaxWidth()) {
             NavRow("許可リスト", "海外の番号でも拒否しない番号") { onOpen(Page.ALLOW) }
@@ -188,7 +191,8 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
 }
 
 @Composable
-private fun StatusHero(ok: Boolean, foreignOn: Boolean) {
+private fun StatusHero(screening: Boolean, foreignOn: Boolean) {
+    val ok = screening && foreignOn
     val color = if (ok) SafeGreen else AlertRed
     Card(
         Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -204,12 +208,15 @@ private fun StatusHero(ok: Boolean, foreignOn: Boolean) {
             }
             Spacer(Modifier.width(16.dp))
             Column {
-                Text(if (ok) "見守り中" else "設定が必要です", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (ok) "海外からの着信をブロック中" else "ブロックしていません",
+                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                )
                 Text(
                     when {
-                        !ok -> "下の案内に沿って設定してください"
-                        foreignOn -> "知らない海外番号は自動で拒否し、知らない番号には注意を出します"
-                        else -> "知らない番号には注意を出します（海外番号の拒否はオフ）"
+                        !screening -> "下の案内に沿って設定してください"
+                        !foreignOn -> "下の「海外からの着信をブロック」をオンにしてください"
+                        else -> "電話帳・許可リストにない海外番号は、鳴らさずに切ります"
                     },
                     color = Color.White.copy(alpha = 0.92f),
                 )
@@ -249,7 +256,7 @@ private fun StatTile(label: String, count: Int, modifier: Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("$count", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text("$label 拒否", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("$label ブロック", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -263,7 +270,7 @@ private fun RecordingGuide() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.FiberManualRecord, null, tint = AlertRed)
                 Spacer(Modifier.width(8.dp))
-                Text("あやしい電話は録音しよう", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("あやしい電話は録音しよう", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(10.dp))
             GuideStep("1", "知らない番号からの着信では、画面の上に ⚠ の注意が出ます")
@@ -298,20 +305,26 @@ private fun GuideStep(num: String, text: String) {
 private fun ProtectionSettings(prefs: Prefs) {
     val ctx = LocalContext.current
     var foreign by remember { mutableStateOf(prefs.blockForeignUnknown) }
-    var hidden by remember { mutableStateOf(prefs.blockHidden) }
-    var warn by remember { mutableStateOf(prefs.warnUnknown) }
     var notify by remember { mutableStateOf(prefs.notifyOnBlock) }
     val home = remember { NumberClassifier.regionName(homeRegion(ctx)) ?: homeRegion(ctx) }
     Card(Modifier.fillMaxWidth()) {
-        Text("守りかた", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 14.dp))
-        SwitchRow(Icons.Filled.Public, "知らない海外番号を拒否", "$home 以外の番号で、電話帳にも許可リストにもないもの。鳴らさずに切ります", foreign) {
+        SwitchRow(Icons.Filled.Public, "海外からの着信をブロック", "$home 以外の番号で、電話帳にも許可リストにもないもの。鳴らさずに切り、通話履歴には残ります", foreign) {
             foreign = it; prefs.blockForeignUnknown = it
         }
-        SwitchRow(Icons.Filled.VisibilityOff, "非通知を拒否", "番号を出さない着信をすべて切ります", hidden) { hidden = it; prefs.blockHidden = it }
-        SwitchRow(Icons.Filled.GppMaybe, "知らない番号で注意を出す", "電話帳にない番号からの着信で、画面の上に注意と録音のすすめを出します", warn) {
+        SwitchRow(Icons.Filled.Block, "ブロックしたら知らせる", "音なしの通知でお知らせします", notify) { notify = it; prefs.notifyOnBlock = it }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun OtherSettings(prefs: Prefs) {
+    var hidden by remember { mutableStateOf(prefs.blockHidden) }
+    var warn by remember { mutableStateOf(prefs.warnUnknown) }
+    Card(Modifier.fillMaxWidth()) {
+        SwitchRow(Icons.Filled.VisibilityOff, "非通知もブロック", "番号を出さない着信をすべて切ります", hidden) { hidden = it; prefs.blockHidden = it }
+        SwitchRow(Icons.Filled.GppMaybe, "知らない国内番号で注意を出す", "電話帳にない番号からの着信で、画面の上に注意と録音のすすめを出します", warn) {
             warn = it; prefs.warnUnknown = it
         }
-        SwitchRow(Icons.Filled.Block, "拒否したら知らせる", "音なしの通知でお知らせします", notify) { notify = it; prefs.notifyOnBlock = it }
         Spacer(Modifier.height(6.dp))
     }
 }
@@ -352,7 +365,7 @@ private fun UpdateSwitch(prefs: Prefs) {
 private fun RecentBlocked(log: List<BlockLog.Entry>, onAll: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("最近拒否した着信", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("最近ブロックした着信", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (log.isNotEmpty()) TextButton(onClick = onAll) { Text("すべて見る") }
         }
         if (log.isEmpty()) {
@@ -414,13 +427,13 @@ private fun BlockedPage() {
         )
     }
     if (list.isEmpty()) {
-        Text("自動で拒否した着信はありません", Modifier.padding(24.dp))
+        Text("ブロックした着信はありません", Modifier.padding(24.dp))
         return
     }
     LazyColumn {
         item {
             Text(
-                "知り合いなのに拒否されていたら「許可リストに追加」を押すと、次から拒否しません。",
+                "知り合いなのにブロックされていたら「許可リストに追加」を押すと、次から通します。",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
             )
         }

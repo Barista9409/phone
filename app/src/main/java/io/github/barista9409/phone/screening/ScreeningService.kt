@@ -53,13 +53,12 @@ class ScreeningService : CallScreeningService() {
             return if (prefs.blockHidden) BlockLog.Entry(now, "非通知", REASON_HIDDEN, null) else null
         }
         if (!prefs.blockForeignUnknown) return null
-        // 連絡先が読めないと知り合いの海外番号まで拒否してしまうので、そのときは拒否しない
-        if (!Contacts.hasPermission(this)) return null
         val region = homeRegion(this)
         val info = NumberClassifier.classify(number, region)
         if (!info.international) return null
         val normalized = info.e164 ?: number!!
         if (prefs.allowList.any { it == normalized || it == number }) return null
+        // 連絡先の許可がなければ電話帳は見られないので、許可リスト以外はすべて拒否する（主目的は海外着信のブロック）
         if (Contacts.isKnown(this, number)) return null
         return BlockLog.Entry(now, normalized, REASON_FOREIGN, info.region)
     }

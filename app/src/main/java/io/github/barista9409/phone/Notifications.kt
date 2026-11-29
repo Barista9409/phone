@@ -73,8 +73,8 @@ object Notifications {
     fun showBlocked(ctx: Context, e: BlockLog.Entry) {
         val country = NumberClassifier.regionName(e.region)
         val text = when (e.reason) {
-            "hidden" -> "非通知の着信を拒否しました"
-            else -> "${e.number}${country?.let { "（$it）" } ?: ""} からの着信を拒否しました"
+            "hidden" -> "非通知の着信をブロックしました"
+            else -> "${e.number}${country?.let { "（$it）" } ?: ""} からの着信をブロックしました"
         }
         val open = PendingIntent.getActivity(
             ctx, 10,
@@ -84,7 +84,7 @@ object Notifications {
         )
         val n = Notification.Builder(ctx, CH_BLOCKED)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("着信を自動で拒否しました")
+            .setContentTitle(if (e.reason == "hidden") "非通知の着信をブロックしました" else "海外からの着信をブロックしました")
             .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
