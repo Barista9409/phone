@@ -113,7 +113,6 @@ object CallManager {
         val region = if (::appCtx.isInitialized) homeRegion(appCtx) else "JP"
         val infos = list.map { toInfo(it, region) }
         _calls.value = infos
-        if (::appCtx.isInitialized) Ringer.update(appCtx, infos)
     }
 
     private fun toInfo(call: Call, region: String): CallInfo {

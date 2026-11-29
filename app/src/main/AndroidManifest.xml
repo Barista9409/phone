@@ -74,10 +74,7 @@
             <meta-data
                 android:name="android.telecom.IN_CALL_SERVICE_UI"
                 android:value="true" />
-            <!-- 着信音・バイブはこのアプリが鳴らす（call/Ringer.kt） -->
-            <meta-data
-                android:name="android.telecom.IN_CALL_SERVICE_RINGING"
-                android:value="true" />
+            <!-- 着信音・バイブは端末（Telecom）が鳴らす。IN_CALL_SERVICE_RINGING は付けない（付けると鳴らなくなる） -->
             <intent-filter>
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>

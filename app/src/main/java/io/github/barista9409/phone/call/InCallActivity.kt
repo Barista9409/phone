@@ -123,7 +123,10 @@ class InCallActivity : ComponentActivity() {
         if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
             CallManager.calls.value.any { it.isRinging }
         ) {
-            Ringer.silence(this)
+            try {
+                getSystemService(android.telecom.TelecomManager::class.java).silenceRinger()
+            } catch (_: Exception) {
+            }
             return true
         }
         return super.onKeyDown(keyCode, event)
