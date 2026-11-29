@@ -65,6 +65,8 @@ object CallNotifier {
             .setContentText(subtitle(p).ifBlank { "着信" })
             .setCategory(Notification.CATEGORY_CALL)
             .setFullScreenIntent(full, true)
+            // 念のため：消し忘れても 2 分で消える（着信がそれより長く鳴ることはない）
+            .setTimeoutAfter(2 * 60 * 1000L)
             .setContentIntent(full)
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)

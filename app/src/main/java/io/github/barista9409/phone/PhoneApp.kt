@@ -7,6 +7,9 @@ class PhoneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
+        // アプリが落ちたり止められたりしたあとに、前の着信・通話中の通知が残らないようにする。
+        // 本当に通話中なら、システムがすぐ onCallAdded を呼ぶので出し直される
+        Notifications.cancel(this, Notifications.ID_CALL)
         UpdateWorker.schedule(this)
     }
 }

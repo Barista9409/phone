@@ -10,6 +10,7 @@ class PhoneInCallService : InCallService() {
     override fun onCreate() {
         super.onCreate()
         CallManager.service = this
+        CallNotifier.update(this)
     }
 
     override fun onDestroy() {

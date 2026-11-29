@@ -65,7 +65,7 @@ object Updater {
                     Check.UpToDate
                 }
             }
-            404 -> Check.UpToDate // まだ Release がない
+            404 -> Check.Failed("まだ配布されている版がありません（GitHub の Releases が空です）")
             else -> Check.Failed("確認できませんでした（${conn.responseCode}）")
         }
     } catch (e: Exception) {
