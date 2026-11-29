@@ -30,6 +30,32 @@ object NumberClassifier {
         val digits = raw.filter { it.isDigit() || it == '+' }
         if (digits.isEmpty() || digits == "+") return UNKNOWN
         val home = homeRegion.uppercase(Locale.ROOT).ifBlank { "JP" }
+        val homeCc = util.getCountryCodeForRegion(home)
+
+        // 国際電話の形（+…、日本なら 010… や 00…）は、細かい形が読めなくても国番号だけで判定する
+        val intlBody: String? = when {
+            digits.startsWith("+") -> digits.drop(1)
+            home == "JP" && digits.startsWith("010") -> digits.drop(3)
+            home == "JP" && digits.startsWith("00") -> digits.drop(2)
+            else -> null
+        }?.filter { it.isDigit() }
+        if (intlBody != null && intlBody.isNotEmpty()) {
+            val p = try { util.parse("+$intlBody", "ZZ") } catch (e: NumberParseException) { null }
+            if (p != null && p.countryCode != 0) {
+                val cc = p.countryCode
+                return Info(
+                    international = cc != homeCc,
+                    countryCode = cc,
+                    region = util.getRegionCodeForCountryCode(cc).takeIf { it != "ZZ" },
+                    e164 = util.format(p, PhoneNumberUtil.PhoneNumberFormat.E164),
+                )
+            }
+            // 国番号も読めない国際形式：自国の国番号で始まらなければ海外とみなす
+            val isHome = homeCc != 0 && intlBody.startsWith(homeCc.toString())
+            return Info(international = !isHome, countryCode = null, region = null, e164 = "+$intlBody")
+        }
+
+        // 国内の形（090…、03…、0120… など）
         val parsed = try {
             util.parse(raw, home)
         } catch (e: NumberParseException) {
@@ -37,7 +63,6 @@ object NumberClassifier {
         }
         val cc = parsed.countryCode
         if (cc == 0) return UNKNOWN
-        val homeCc = util.getCountryCodeForRegion(home)
         val region = util.getRegionCodeForCountryCode(cc).takeIf { it != "ZZ" }
         val e164 = util.format(parsed, PhoneNumberUtil.PhoneNumberFormat.E164)
         return Info(international = homeCc != 0 && cc != homeCc, countryCode = cc, region = region, e164 = e164)

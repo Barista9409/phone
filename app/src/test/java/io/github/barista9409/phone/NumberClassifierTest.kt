@@ -29,6 +29,25 @@ class NumberClassifierTest {
         assertEquals("+12025550100", viaIdd.e164)
     }
 
+    @Test fun internationalFormsAreAlwaysForeign() {
+        // + で始まり +81 以外は、番号の形が正しくなくても海外
+        assertTrue(NumberClassifier.classify("+1", "JP").international)
+        assertTrue(NumberClassifier.classify("+12345", "JP").international)
+        assertTrue(NumberClassifier.classify("+999 123 456", "JP").international) // 存在しない国番号
+        assertTrue(NumberClassifier.classify("+8869 1234 5678", "JP").international) // 台湾
+        // 00 / 010 で始まる国際形式
+        assertTrue(NumberClassifier.classify("0012025550100", "JP").international)
+        assertTrue(NumberClassifier.classify("010442079460000", "JP").international)
+        // 日本の番号は、どの形でも国内
+        assertFalse(NumberClassifier.classify("+81 3 1234 5678", "JP").international)
+        assertFalse(NumberClassifier.classify("+8190", "JP").international)
+        assertFalse(NumberClassifier.classify("0081312345678", "JP").international)
+        assertFalse(NumberClassifier.classify("050-1234-5678", "JP").international)
+        assertFalse(NumberClassifier.classify("0570-000-000", "JP").international)
+        assertFalse(NumberClassifier.classify("0800-123-4567", "JP").international)
+        assertFalse(NumberClassifier.classify("184", "JP").international)
+    }
+
     @Test fun unknownOrHiddenIsNotInternational() {
         assertFalse(NumberClassifier.classify(null, "JP").international)
         assertFalse(NumberClassifier.classify("", "JP").international)
