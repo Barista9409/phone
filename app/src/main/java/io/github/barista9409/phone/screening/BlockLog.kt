@@ -36,6 +36,12 @@ object BlockLog {
         return true
     }
 
+    /** 1 件消す（同じ時刻・番号のもの） */
+    @Synchronized
+    fun remove(ctx: Context, time: Long, number: String) {
+        save(ctx, list(ctx).filterNot { it.time == time && it.number == number })
+    }
+
     @Synchronized
     fun remove(ctx: Context, entry: Entry) {
         save(ctx, list(ctx).filterNot { it == entry })

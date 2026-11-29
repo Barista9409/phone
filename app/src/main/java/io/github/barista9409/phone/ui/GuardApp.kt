@@ -178,10 +178,9 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
 
         Text("その他", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         OtherSettings(prefs)
-        RecordingGuide()
 
         Card(Modifier.fillMaxWidth()) {
-            NavRow("許可リスト", "海外の番号でも拒否しない番号") { onOpen(Page.ALLOW) }
+            NavRow("許可リスト", "海外の番号でもブロックしない番号") { onOpen(Page.ALLOW) }
             HorizontalDivider()
             NavRow("アップデートを確認", "今の版：${BuildConfig.VERSION_NAME}", onUpdate)
             HorizontalDivider()
@@ -213,7 +212,7 @@ private fun StatusHero(screening: Boolean, foreignOn: Boolean) {
             Column {
                 Text(
                     if (ok) "海外からの着信をブロック中" else "ブロックしていません",
-                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                    color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 )
                 Text(
                     when {
@@ -264,46 +263,6 @@ private fun StatTile(label: String, count: Int, modifier: Modifier) {
     }
 }
 
-/** 録音は標準の電話アプリで：やり方をはっきり見せる */
-@Composable
-private fun RecordingGuide() {
-    val ctx = LocalContext.current
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.FiberManualRecord, null, tint = AlertRed)
-                Spacer(Modifier.width(8.dp))
-                Text("あやしい電話は録音しよう", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(10.dp))
-            GuideStep("1", "知らない番号からの着信では、画面の上に ⚠ の注意が出ます")
-            GuideStep("2", "出るときは、いつもの電話アプリで応答します")
-            GuideStep("3", "通話画面の「録音」を押します（もう一度押すと止まります）")
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "録音を始めると、相手に「この通話は録音されています」と流れます。詐欺の電話はこれで切れることが多く、身を守るのに役立ちます。録音は電話アプリの通話履歴から聞けます。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            OutlinedButton(onClick = { tryStart(ctx, Intent(Intent.ACTION_DIAL)) }, modifier = Modifier.padding(top = 8.dp)) {
-                Icon(Icons.Filled.Phone, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("電話アプリを開く")
-            }
-        }
-    }
-}
-
-@Composable
-private fun GuideStep(num: String, text: String) {
-    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
-            Text(num, color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(text, Modifier.padding(top = 2.dp))
-    }
-}
-
 @Composable
 private fun ProtectionSettings(prefs: Prefs) {
     val ctx = LocalContext.current
@@ -325,7 +284,7 @@ private fun OtherSettings(prefs: Prefs) {
     var warn by remember { mutableStateOf(prefs.warnUnknown) }
     Card(Modifier.fillMaxWidth()) {
         SwitchRow(Icons.Filled.VisibilityOff, "非通知もブロック", "番号を出さない着信をすべて切ります", hidden) { hidden = it; prefs.blockHidden = it }
-        SwitchRow(Icons.Filled.GppMaybe, "知らない国内番号で注意を出す", "電話帳にない番号からの着信で、画面の上に注意と録音のすすめを出します", warn) {
+        SwitchRow(Icons.Filled.GppMaybe, "知らない国内番号で注意を出す", "電話帳にない番号からの着信で、画面の上に注意を出します", warn) {
             warn = it; prefs.warnUnknown = it
         }
         Spacer(Modifier.height(6.dp))
@@ -383,15 +342,22 @@ private fun RecentChecks(checks: List<CheckLog.Entry>, onAll: () -> Unit, onBloc
                 style = MaterialTheme.typography.bodySmall, color = SafeGreen,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
-            checks.take(5).forEach { CheckRow(it) }
+            val recent = checks.take(5)
+            val names = rememberContactNames(recent.map { it.number }, recent.firstOrNull()?.time ?: 0L)
+            recent.forEach { CheckRow(it, names[it.number]) }
         }
         TextButton(onClick = onBlocked, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)) { Text("ブロックした着信だけ見る") }
     }
 }
 
 @Composable
-private fun CheckRow(e: CheckLog.Entry) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun CheckRow(e: CheckLog.Entry, name: String? = null, onDelete: (() -> Unit)? = null) {
+    val ctx = LocalContext.current
+    val shownNumber = remember(e.number) { displayNumber(ctx, e.number) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = if (onDelete != null) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         val color = if (e.blocked) AlertRed else SafeGreen
         Box(
             Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -400,11 +366,15 @@ private fun CheckRow(e: CheckLog.Entry) {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.number, fontWeight = FontWeight.Medium)
+            Text(name ?: shownNumber, fontWeight = FontWeight.Medium)
+            if (name != null) Text(shownNumber, style = MaterialTheme.typography.bodySmall)
             Text(
                 "${formatWhen(e.time)} ・ ${CheckLog.reasonLabel(e)}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (onDelete != null) {
+            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "この記録を消す", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -415,6 +385,7 @@ private fun ChecksPage() {
     var reload by remember { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
     val list by produceState(emptyList<CheckLog.Entry>(), reload) { value = withContext(Dispatchers.IO) { CheckLog.list(ctx) } }
+    val names = rememberContactNames(list.map { it.number }, reload)
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -434,8 +405,13 @@ private fun ChecksPage() {
         if (list.isEmpty()) {
             item { Text("まだ記録はありません", Modifier.padding(horizontal = 16.dp)) }
         }
-        items(list) { e ->
-            CheckRow(e)
+        items(list, key = { "${it.time}_${it.number}" }) { e ->
+            CheckRow(e, names[e.number], onDelete = {
+                CheckLog.remove(ctx, e.time, e.number)
+                // ブロックの記録（数の集計に使う）も同じものを消す
+                if (e.blocked) BlockLog.remove(ctx, e.time, e.number)
+                reload++
+            })
             HorizontalDivider()
         }
         if (list.isNotEmpty()) {
@@ -462,8 +438,10 @@ private fun RecentBlocked(log: List<BlockLog.Entry>, onAll: () -> Unit) {
 }
 
 @Composable
-private fun BlockedRow(e: BlockLog.Entry, actions: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+private fun BlockedRow(e: BlockLog.Entry, onDelete: (() -> Unit)? = null, actions: (@Composable () -> Unit)? = null) {
+    val ctx = LocalContext.current
+    val shownNumber = remember(e.number) { displayNumber(ctx, e.number) }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (onDelete != null) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 if (e.reason == ScreeningService.REASON_HIDDEN) Icons.Filled.VisibilityOff else Icons.Filled.Public,
@@ -471,9 +449,12 @@ private fun BlockedRow(e: BlockLog.Entry, actions: (@Composable () -> Unit)? = n
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(e.number, fontWeight = FontWeight.Medium)
+                Text(shownNumber, fontWeight = FontWeight.Medium)
                 val reason = if (e.reason == ScreeningService.REASON_HIDDEN) "非通知" else "海外（${NumberClassifier.regionName(e.region) ?: "不明"}）"
                 Text("${formatWhen(e.time)} ・ $reason", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onDelete != null) {
+                IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "この記録を消す", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         actions?.invoke()
@@ -521,8 +502,12 @@ private fun BlockedPage() {
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
             )
         }
-        items(list) { e ->
-            BlockedRow(e) {
+        items(list, key = { "${it.time}_${it.number}" }) { e ->
+            BlockedRow(e, onDelete = {
+                BlockLog.remove(ctx, e.time, e.number)
+                CheckLog.remove(ctx, e.time, e.number)
+                reload++
+            }) {
                 if (e.reason == ScreeningService.REASON_FOREIGN) {
                     Row(Modifier.padding(start = 22.dp)) {
                         TextButton(onClick = {
@@ -605,6 +590,29 @@ private fun AboutPage() {
 }
 
 // ================= 共通 =================
+
+/** 表示用の番号（国内なら 070-1234-5678、海外なら +1 202-555-0100 の形） */
+fun displayNumber(ctx: android.content.Context, number: String): String {
+    if (!number.any { it.isDigit() }) return number
+    return try {
+        android.telephony.PhoneNumberUtils.formatNumber(number, homeRegion(ctx)) ?: number
+    } catch (e: Exception) {
+        number
+    }
+}
+
+/** 番号 → 電話帳の名前（裏で調べる） */
+@Composable
+fun rememberContactNames(numbers: List<String>, key: Any): Map<String, String> {
+    val ctx = LocalContext.current
+    val names by produceState(emptyMap<String, String>(), key, numbers.size) {
+        value = withContext(Dispatchers.IO) {
+            numbers.distinct().filter { n -> n.any { it.isDigit() } }
+                .mapNotNull { n -> io.github.barista9409.phone.data.Contacts.lookupName(ctx, n)?.let { n to it } }.toMap()
+        }
+    }
+    return names
+}
 
 fun tryStart(ctx: android.content.Context, intent: Intent) {
     try {

@@ -79,6 +79,26 @@ object CheckLog {
         tmp.renameTo(file(ctx))
     }
 
+    /** 1 件消す（同じ時刻・番号のもの） */
+    @Synchronized
+    fun remove(ctx: Context, time: Long, number: String) {
+        save(ctx, list(ctx).filterNot { it.time == time && it.number == number })
+    }
+
+    @Synchronized
+    private fun save(ctx: Context, entries: List<Entry>) {
+        val arr = JSONArray()
+        entries.forEach {
+            arr.put(
+                JSONObject().put("time", it.time).put("number", it.number).put("blocked", it.blocked)
+                    .put("reason", it.reason).put("region", it.region ?: ""),
+            )
+        }
+        val tmp = File(ctx.filesDir, "checks.json.tmp")
+        tmp.writeText(arr.toString())
+        tmp.renameTo(file(ctx))
+    }
+
     @Synchronized
     fun clear(ctx: Context) {
         file(ctx).delete()
