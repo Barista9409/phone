@@ -49,8 +49,6 @@ class ScreeningService : CallScreeningService() {
             if (v.blocked) {
                 val entry = BlockLog.Entry(now, v.number, if (v.reason == CheckLog.REASON_HIDDEN) REASON_HIDDEN else REASON_FOREIGN, v.region)
                 if (BlockLog.add(this, entry) && Prefs(this).notifyOnBlock) Notifications.showBlocked(this, entry)
-            } else if (v.reason == CheckLog.REASON_DOMESTIC || v.reason == CheckLog.REASON_HIDDEN_OK) {
-                warnIfUnknown(details)
             }
         } catch (_: Exception) {
         }
@@ -71,16 +69,6 @@ class ScreeningService : CallScreeningService() {
         // 連絡先の許可がなければ電話帳は見られないので、許可リスト以外はすべてブロック（主目的は海外着信のブロック）
         if (Contacts.isKnown(this, number)) return Verdict(false, CheckLog.REASON_CONTACT, shown, info.region)
         return Verdict(true, CheckLog.REASON_FOREIGN, shown, info.region)
-    }
-
-    /** 通した着信が電話帳にない番号なら、注意（録音のすすめ）を出す（設定。既定はオフ） */
-    private fun warnIfUnknown(details: Call.Details) {
-        if (!Prefs(this).warnUnknown) return
-        val number = details.handle?.schemeSpecificPart
-        val hidden = details.handlePresentation != TelecomManager.PRESENTATION_ALLOWED || number.isNullOrBlank()
-        if (!hidden && Contacts.isKnown(this, number)) return
-        val info = NumberClassifier.classify(number, homeRegion(this))
-        Notifications.showUnknownCallWarning(this, if (hidden) null else number, info)
     }
 
     companion object {

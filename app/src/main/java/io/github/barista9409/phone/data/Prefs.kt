@@ -23,15 +23,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("notify_on_block", true)
         set(v) = sp.edit().putBoolean("notify_on_block", v).apply()
 
-    /** 電話帳にない番号から着信したとき、警告（録音のすすめ）を出す（既定オフ：国内の着信はふつうに受ける） */
-    var warnUnknown: Boolean
-        get() = sp.getBoolean("warn_unknown", false)
-        set(v) = sp.edit().putBoolean("warn_unknown", v).apply()
-
     /** 許可リスト（拒否しない番号。E.164 か数字だけの形で保存） */
     var allowList: Set<String>
         get() = sp.getStringSet("allow_list", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("allow_list", v).apply()
+
+    /** かんたん設定を終えた（または「あとで」を押した） */
+    var setupDone: Boolean
+        get() = sp.getBoolean("setup_done", false)
+        set(v) = sp.edit().putBoolean("setup_done", v).apply()
 
     /** アップデートを自動で確認する（1日ごと） */
     var autoUpdateCheck: Boolean

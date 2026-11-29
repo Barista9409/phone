@@ -4,8 +4,10 @@ import android.Manifest
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,9 +19,9 @@ import io.github.barista9409.phone.ui.GuardApp
 import io.github.barista9409.phone.ui.PhoneTheme
 
 /**
- * 着信の見張り役。電話をかける・受ける・録音は標準の電話アプリが受け持つ。
- * このアプリは「着信の選別アプリ」（ROLE_CALL_SCREENING）として、知らない海外番号を拒否し、
- * 知らない番号からの着信で注意（録音のすすめ）を出す。
+ * 着信ガード。端末の「発信者番号 / 迷惑電話アプリ」（ROLE_CALL_SCREENING）として、海外からの着信を鳴る前にブロックする。
+ * 電話をかける・受ける・録音は標準の電話アプリが受け持つ。
+ * 権限や役割は、起動時にまとめて頼まず「かんたん設定」で 1 つずつ説明してから頼む。
  */
 class MainActivity : ComponentActivity() {
 
@@ -28,10 +30,9 @@ class MainActivity : ComponentActivity() {
 
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         resumeCount.intValue++
-        requestMissingPermissions()
     }
 
-    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         Contacts.clearCache()
         resumeCount.intValue++
     }
@@ -41,7 +42,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleIntent(intent)
         setContent { PhoneTheme { GuardApp(this) } }
-        if (!isScreeningApp()) requestScreeningRole() else requestMissingPermissions()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Contacts.clearCache()
         resumeCount.intValue++
     }
 
@@ -71,24 +72,64 @@ class MainActivity : ComponentActivity() {
     /** 前の版で既定の電話アプリにしていたままか */
     fun isStillDefaultDialer(): Boolean = roleManager()?.isRoleHeld(RoleManager.ROLE_DIALER) == true
 
+    /** 「発信者番号 / 迷惑電話アプリ」にこのアプリを選んでもらう。出せないときは既定のアプリの設定を開く */
     fun requestScreeningRole() {
-        val rm = roleManager() ?: return
-        if (rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) && !rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
-            roleRequest.launch(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+        val rm = roleManager()
+        if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+            if (!rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                try {
+                    roleRequest.launch(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+                    return
+                } catch (_: Exception) {
+                }
+            } else {
+                return
+            }
+        }
+        openDefaultApps()
+    }
+
+    fun openDefaultApps() {
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        } catch (_: Exception) {
+            openAppSettings()
         }
     }
 
-    fun hasContactsPermission() = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    fun openAppSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+        }
+    }
 
-    fun hasNotificationPermission() =
-        Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    fun hasContactsPermission() = has(Manifest.permission.READ_CONTACTS)
 
-    fun requestMissingPermissions() {
-        val wanted = buildList {
-            add(Manifest.permission.READ_CONTACTS)
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (wanted.isNotEmpty()) permissionRequest.launch(wanted.toTypedArray())
+    fun hasNotificationPermission() = Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS)
+
+    fun requestContacts() = requestPermissionOrOpenSettings(Manifest.permission.READ_CONTACTS)
+
+    fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33) requestPermissionOrOpenSettings(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * 権限を頼む。前に「許可しない」を選ばれて、もう確認画面が出せないときは、アプリの設定画面を開く。
+     */
+    private fun requestPermissionOrOpenSettings(p: String) {
+        if (has(p)) return
+        val sp = getSharedPreferences("settings", MODE_PRIVATE)
+        val askedKey = "asked_$p"
+        val askedBefore = sp.getBoolean(askedKey, false)
+        if (askedBefore && !shouldShowRequestPermissionRationale(p)) {
+            openAppSettings()
+            return
+        }
+        sp.edit().putBoolean(askedKey, true).apply()
+        permissionRequest.launch(p)
     }
 
     companion object {
