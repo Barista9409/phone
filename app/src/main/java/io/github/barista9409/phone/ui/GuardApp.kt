@@ -257,6 +257,8 @@ private fun Home(
     var hidden by remember { mutableStateOf(prefs.blockHidden) }
     var notify by remember { mutableStateOf(prefs.notifyOnBlock) }
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdateCheck) }
+    var showShare by remember { mutableStateOf(false) }
+    if (showShare) ShareDialog(onDismiss = { showShare = false })
     val log by produceState(emptyList<BlockLog.Entry>(), resume) { value = withContext(Dispatchers.IO) { BlockLog.list(ctx) } }
     val checks by produceState(emptyList<CheckLog.Entry>(), resume) { value = withContext(Dispatchers.IO) { CheckLog.list(ctx) } }
     val allowCount = remember(resume) { prefs.allowList.size }
@@ -304,6 +306,8 @@ private fun Home(
             NavRow("アップデートを確認", "今の版：${BuildConfig.VERSION_NAME}", onUpdate)
             HorizontalDivider()
             SwitchRow(null, "アップデートを自動で確認", "1日ごとに確認し、新しい版があれば通知します", autoUpdate) { autoUpdate = it; prefs.autoUpdateCheck = it }
+            HorizontalDivider()
+            NavRow("このアプリを共有", "家族などに入れてもらうためのリンク") { showShare = true }
             HorizontalDivider()
             NavRow("かんたん設定", "必要な設定をもう一度確かめる", onSetup)
             HorizontalDivider()
@@ -623,6 +627,51 @@ private fun AboutPage() {
         Spacer(Modifier.height(8.dp))
         Text("配布元：github.com/${Updater.REPO}", style = MaterialTheme.typography.bodySmall)
     }
+}
+
+// ================= 共有 =================
+
+/** 最新版の APK の直リンクを、コピーまたは共有する */
+@Composable
+private fun ShareDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val url = Updater.LATEST_APK_URL
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("このアプリを共有") },
+        text = {
+            Column {
+                Text("このリンクを開くと、いつも最新版の着信ガード（APK）をダウンロードできます。")
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(10.dp),
+                ) { Text(url, style = MaterialTheme.typography.bodySmall) }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "入れる人は、ダウンロードした APK を開いて「この提供元のアプリを許可」をオンにします。入れたあと、かんたん設定に沿って設定します。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "着信ガード")
+                    .putExtra(Intent.EXTRA_TEXT, "海外からの着信（+1 など）を鳴る前にブロックするアプリ「着信ガード」です。\n$url")
+                tryStart(ctx, Intent.createChooser(send, "着信ガードを共有"))
+                onDismiss()
+            }) { Text("共有") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("着信ガード", url))
+                // Android 13 以降はコピーしたことを端末が表示するので、それより前だけ知らせる
+                if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, "リンクをコピーしました", Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }) { Text("リンクをコピー") }
+        },
+    )
 }
 
 // ================= 共通 =================

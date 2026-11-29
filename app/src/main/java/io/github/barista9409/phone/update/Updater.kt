@@ -21,6 +21,8 @@ object Updater {
     const val REPO = "Barista9409/phone"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
     const val APK_NAME = "Phone.apk"
+    /** いつも最新版の APK を指す直リンク（共有用） */
+    const val LATEST_APK_URL = "https://github.com/$REPO/releases/latest/download/$APK_NAME"
 
     data class Release(val version: String, val notes: String, val apkUrl: String, val shaUrl: String?, val size: Long)
 
