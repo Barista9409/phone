@@ -72,6 +72,7 @@ import io.github.barista9409.phone.MainActivity
 import io.github.barista9409.phone.data.Prefs
 import io.github.barista9409.phone.data.homeRegion
 import io.github.barista9409.phone.screening.BlockLog
+import io.github.barista9409.phone.screening.CheckLog
 import io.github.barista9409.phone.screening.NumberClassifier
 import io.github.barista9409.phone.screening.ScreeningService
 import io.github.barista9409.phone.update.Updater
@@ -82,7 +83,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class Page(val title: String) { BLOCKED("ブロックした着信"), ALLOW("許可リスト"), ABOUT("このアプリについて") }
+private enum class Page(val title: String) { CHECKS("着信チェックの記録"), BLOCKED("ブロックした着信"), ALLOW("許可リスト"), ABOUT("このアプリについて") }
 
 private val SafeGreen = Color(0xFF1E8E5A)
 private val AlertRed = Color(0xFFC62828)
@@ -108,7 +109,7 @@ fun GuardApp(activity: MainActivity) {
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(page?.title ?: "あんしん電話") },
+            title = { Text(page?.title ?: "海外電話ガード") },
             navigationIcon = {
                 if (page != null) IconButton(onClick = { page = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
             },
@@ -117,6 +118,7 @@ fun GuardApp(activity: MainActivity) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (page) {
                 null -> Home(activity, resume, onOpen = { page = it }, onUpdate = { showUpdate = true })
+                Page.CHECKS -> ChecksPage()
                 Page.BLOCKED -> BlockedPage()
                 Page.ALLOW -> AllowListPage()
                 Page.ABOUT -> AboutPage()
@@ -136,6 +138,7 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
     val notifOk = remember(resume) { activity.hasNotificationPermission() }
     val stillDialer = remember(resume) { activity.isStillDefaultDialer() }
     val log by produceState(emptyList<BlockLog.Entry>(), resume) { value = withContext(Dispatchers.IO) { BlockLog.list(ctx) } }
+    val checks by produceState(emptyList<CheckLog.Entry>(), resume) { value = withContext(Dispatchers.IO) { CheckLog.list(ctx) } }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -147,8 +150,8 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
         if (!screening) {
             FixCard(
                 "見守りが止まっています",
-                "このアプリを「着信の見張り役（迷惑電話アプリ）」に選ぶと、着信を調べられるようになります。",
-                "見張り役にする",
+                "このアプリを「発信者番号 / 迷惑電話アプリ」に選ぶと、海外からの着信をブロックできるようになります。",
+                "このアプリを選ぶ",
             ) { activity.requestScreeningRole() }
         }
         if (!contactsOk) {
@@ -170,7 +173,7 @@ private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, on
         }
 
         StatsRow(log)
-        RecentBlocked(log, onAll = { onOpen(Page.BLOCKED) })
+        RecentChecks(checks, onAll = { onOpen(Page.CHECKS) }, onBlocked = { onOpen(Page.BLOCKED) })
         ProtectionSettings(prefs)
 
         Text("その他", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
@@ -361,6 +364,87 @@ private fun UpdateSwitch(prefs: Prefs) {
     }
 }
 
+/** 最近調べた着信（通したものも）。アプリが動いているか分かるように */
+@Composable
+private fun RecentChecks(checks: List<CheckLog.Entry>, onAll: () -> Unit, onBlocked: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("最近の着信チェック", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (checks.isNotEmpty()) TextButton(onClick = onAll) { Text("すべて見る") }
+        }
+        if (checks.isEmpty()) {
+            Text(
+                "まだ着信がありません。着信があると、通したものもブロックしたものも、ここに記録されます。",
+                Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                "最後のチェック：${formatWhen(checks.first().time)}（動いています）",
+                style = MaterialTheme.typography.bodySmall, color = SafeGreen,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            checks.take(5).forEach { CheckRow(it) }
+        }
+        TextButton(onClick = onBlocked, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)) { Text("ブロックした着信だけ見る") }
+    }
+}
+
+@Composable
+private fun CheckRow(e: CheckLog.Entry) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val color = if (e.blocked) AlertRed else SafeGreen
+        Box(
+            Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text(if (e.blocked) "ブロック" else "通した", color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(e.number, fontWeight = FontWeight.Medium)
+            Text(
+                "${formatWhen(e.time)} ・ ${CheckLog.reasonLabel(e)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChecksPage() {
+    val ctx = LocalContext.current
+    var reload by remember { mutableIntStateOf(0) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val list by produceState(emptyList<CheckLog.Entry>(), reload) { value = withContext(Dispatchers.IO) { CheckLog.list(ctx) } }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("記録をすべて消しますか") },
+            confirmButton = { TextButton(onClick = { CheckLog.clear(ctx); confirmClear = false; reload++ }) { Text("消す") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("やめる") } },
+        )
+    }
+    LazyColumn {
+        item {
+            Text(
+                "着信があるたびに、このアプリが番号を調べた結果です（新しい順、最大 500 件）。" +
+                    "電話帳にある人からの着信は、Android の仕組みでこのアプリに回ってこず、記録されないことがあります。",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
+            )
+        }
+        if (list.isEmpty()) {
+            item { Text("まだ記録はありません", Modifier.padding(horizontal = 16.dp)) }
+        }
+        items(list) { e ->
+            CheckRow(e)
+            HorizontalDivider()
+        }
+        if (list.isNotEmpty()) {
+            item { TextButton(onClick = { confirmClear = true }, Modifier.padding(8.dp)) { Text("記録をすべて消す") } }
+        }
+    }
+}
+
+@Suppress("unused")
 @Composable
 private fun RecentBlocked(log: List<BlockLog.Entry>, onAll: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
@@ -503,9 +587,9 @@ private fun AllowListPage() {
 @Composable
 private fun AboutPage() {
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
-        Text("あんしん電話 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        Text("海外電話ガード ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
-        Text("詐欺電話から身を守るための「着信の見張り役」です。電話をかける・受ける・録音は、いつもの電話アプリで行います。")
+        Text("海外からの着信（+1 など）を、鳴る前に自動でブロックするアプリです。電話をかける・受ける・録音は、いつもの電話アプリで行います。国内の着信はそのまま受けられます。")
         Spacer(Modifier.height(8.dp))
         Text("・電話帳にない海外番号からの着信を自動で拒否")
         Text("・電話帳にない番号からの着信で注意と録音のすすめ")
