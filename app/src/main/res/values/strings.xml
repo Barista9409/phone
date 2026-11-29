@@ -1,5 +1,3 @@
 <resources>
     <string name="app_name">あんしん電話</string>
-    <string name="a11y_label">あんしん電話（通話録音）</string>
-    <string name="a11y_description">通話を録音するときに相手の声が無音にならないようにするためだけに使います。画面の内容を読んだり、操作したりはしません。</string>
 </resources>

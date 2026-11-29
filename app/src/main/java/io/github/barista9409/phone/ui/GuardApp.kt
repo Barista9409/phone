@@ -1,0 +1,529 @@
+package io.github.barista9409.phone.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.GppGood
+import androidx.compose.material.icons.filled.GppMaybe
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.barista9409.phone.BuildConfig
+import io.github.barista9409.phone.MainActivity
+import io.github.barista9409.phone.data.Prefs
+import io.github.barista9409.phone.data.homeRegion
+import io.github.barista9409.phone.screening.BlockLog
+import io.github.barista9409.phone.screening.NumberClassifier
+import io.github.barista9409.phone.screening.ScreeningService
+import io.github.barista9409.phone.update.Updater
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private enum class Page(val title: String) { BLOCKED("拒否した着信"), ALLOW("許可リスト"), ABOUT("このアプリについて") }
+
+private val SafeGreen = Color(0xFF1E8E5A)
+private val AlertRed = Color(0xFFC62828)
+
+/** 見守り画面（ホーム）と、その下のページ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GuardApp(activity: MainActivity) {
+    var page by remember { mutableStateOf<Page?>(null) }
+    var showUpdate by remember { mutableStateOf(false) }
+    val openPage by activity.openPage
+    val resume by activity.resumeCount
+
+    LaunchedEffect(openPage) {
+        when (openPage) {
+            MainActivity.OPEN_BLOCKED -> page = Page.BLOCKED
+            MainActivity.OPEN_UPDATE -> showUpdate = true
+        }
+        activity.openPage.value = null
+    }
+    if (showUpdate) UpdateDialog(onDismiss = { showUpdate = false })
+    page?.let { BackHandler { page = null } }
+
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(page?.title ?: "あんしん電話") },
+            navigationIcon = {
+                if (page != null) IconButton(onClick = { page = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
+            },
+        )
+    }) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (page) {
+                null -> Home(activity, resume, onOpen = { page = it }, onUpdate = { showUpdate = true })
+                Page.BLOCKED -> BlockedPage()
+                Page.ALLOW -> AllowListPage()
+                Page.ABOUT -> AboutPage()
+            }
+        }
+    }
+}
+
+// ================= ホーム =================
+
+@Composable
+private fun Home(activity: MainActivity, resume: Int, onOpen: (Page) -> Unit, onUpdate: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    val screening = remember(resume) { activity.isScreeningApp() }
+    val contactsOk = remember(resume) { activity.hasContactsPermission() }
+    val notifOk = remember(resume) { activity.hasNotificationPermission() }
+    val stillDialer = remember(resume) { activity.isStillDefaultDialer() }
+    val log by produceState(emptyList<BlockLog.Entry>(), resume) { value = withContext(Dispatchers.IO) { BlockLog.list(ctx) } }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        StatusHero(screening && contactsOk, prefs.blockForeignUnknown)
+
+        // 直すべきこと
+        if (!screening) {
+            FixCard(
+                "見守りが止まっています",
+                "このアプリを「着信の見張り役（迷惑電話アプリ）」に選ぶと、着信を調べられるようになります。",
+                "見張り役にする",
+            ) { activity.requestScreeningRole() }
+        }
+        if (!contactsOk) {
+            FixCard(
+                "連絡先の許可がありません",
+                "知り合いかどうか分からないため、海外番号の拒否を止めています。",
+                "許可する",
+            ) { activity.requestMissingPermissions() }
+        }
+        if (!notifOk) {
+            FixCard("通知の許可がありません", "知らない番号からの着信の注意が出せません。", "許可する") { activity.requestMissingPermissions() }
+        }
+        if (stillDialer) {
+            FixCard(
+                "電話アプリを標準のものに戻してください",
+                "電話をかける・受ける・録音は、標準の電話アプリで行います。「既定のアプリ」→「電話アプリ」で標準の電話を選んでください。",
+                "既定のアプリを開く",
+            ) { tryStart(ctx, Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+        }
+
+        StatsRow(log)
+        RecordingGuide()
+        ProtectionSettings(prefs)
+        RecentBlocked(log, onAll = { onOpen(Page.BLOCKED) })
+
+        Card(Modifier.fillMaxWidth()) {
+            NavRow("許可リスト", "海外の番号でも拒否しない番号") { onOpen(Page.ALLOW) }
+            HorizontalDivider()
+            NavRow("アップデートを確認", "今の版：${BuildConfig.VERSION_NAME}", onUpdate)
+            HorizontalDivider()
+            UpdateSwitch(prefs)
+            HorizontalDivider()
+            NavRow("このアプリについて", null) { onOpen(Page.ABOUT) }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun StatusHero(ok: Boolean, foreignOn: Boolean) {
+    val color = if (ok) SafeGreen else AlertRed
+    Card(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = color),
+        shape = RoundedCornerShape(24.dp),
+    ) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(64.dp).background(Color.White.copy(alpha = 0.2f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (ok) Icons.Filled.GppGood else Icons.Filled.GppMaybe, null, tint = Color.White, modifier = Modifier.size(40.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(if (ok) "見守り中" else "設定が必要です", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    when {
+                        !ok -> "下の案内に沿って設定してください"
+                        foreignOn -> "知らない海外番号は自動で拒否し、知らない番号には注意を出します"
+                        else -> "知らない番号には注意を出します（海外番号の拒否はオフ）"
+                    },
+                    color = Color.White.copy(alpha = 0.92f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FixCard(title: String, text: String, button: String, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(text, color = MaterialTheme.colorScheme.onErrorContainer)
+            Button(onClick = onClick, modifier = Modifier.padding(top = 8.dp)) { Text(button) }
+        }
+    }
+}
+
+@Composable
+private fun StatsRow(log: List<BlockLog.Entry>) {
+    val todayStart = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val weekStart = todayStart - 6 * 24 * 3600_000L
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatTile("今日", log.count { it.time >= todayStart }, Modifier.weight(1f))
+        StatTile("7日間", log.count { it.time >= weekStart }, Modifier.weight(1f))
+        StatTile("これまで", log.size, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatTile(label: String, count: Int, modifier: Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("$count", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("$label 拒否", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** 録音は標準の電話アプリで：やり方をはっきり見せる */
+@Composable
+private fun RecordingGuide() {
+    val ctx = LocalContext.current
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.FiberManualRecord, null, tint = AlertRed)
+                Spacer(Modifier.width(8.dp))
+                Text("あやしい電話は録音しよう", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            GuideStep("1", "知らない番号からの着信では、画面の上に ⚠ の注意が出ます")
+            GuideStep("2", "出るときは、いつもの電話アプリで応答します")
+            GuideStep("3", "通話画面の「録音」を押します（もう一度押すと止まります）")
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "録音を始めると、相手に「この通話は録音されています」と流れます。詐欺の電話はこれで切れることが多く、身を守るのに役立ちます。録音は電話アプリの通話履歴から聞けます。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            OutlinedButton(onClick = { tryStart(ctx, Intent(Intent.ACTION_DIAL)) }, modifier = Modifier.padding(top = 8.dp)) {
+                Icon(Icons.Filled.Phone, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("電話アプリを開く")
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideStep(num: String, text: String) {
+    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+            Text(num, color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(text, Modifier.padding(top = 2.dp))
+    }
+}
+
+@Composable
+private fun ProtectionSettings(prefs: Prefs) {
+    val ctx = LocalContext.current
+    var foreign by remember { mutableStateOf(prefs.blockForeignUnknown) }
+    var hidden by remember { mutableStateOf(prefs.blockHidden) }
+    var warn by remember { mutableStateOf(prefs.warnUnknown) }
+    var notify by remember { mutableStateOf(prefs.notifyOnBlock) }
+    val home = remember { NumberClassifier.regionName(homeRegion(ctx)) ?: homeRegion(ctx) }
+    Card(Modifier.fillMaxWidth()) {
+        Text("守りかた", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 14.dp))
+        SwitchRow(Icons.Filled.Public, "知らない海外番号を拒否", "$home 以外の番号で、電話帳にも許可リストにもないもの。鳴らさずに切ります", foreign) {
+            foreign = it; prefs.blockForeignUnknown = it
+        }
+        SwitchRow(Icons.Filled.VisibilityOff, "非通知を拒否", "番号を出さない着信をすべて切ります", hidden) { hidden = it; prefs.blockHidden = it }
+        SwitchRow(Icons.Filled.GppMaybe, "知らない番号で注意を出す", "電話帳にない番号からの着信で、画面の上に注意と録音のすすめを出します", warn) {
+            warn = it; prefs.warnUnknown = it
+        }
+        SwitchRow(Icons.Filled.Block, "拒否したら知らせる", "音なしの通知でお知らせします", notify) { notify = it; prefs.notifyOnBlock = it }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun SwitchRow(icon: ImageVector, title: String, desc: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun UpdateSwitch(prefs: Prefs) {
+    var on by remember { mutableStateOf(prefs.autoUpdateCheck) }
+    Row(
+        Modifier.fillMaxWidth().clickable { on = !on; prefs.autoUpdateCheck = on }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("アップデートを自動で確認")
+            Text("1日ごとに確認し、新しい版があれば通知します", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = on, onCheckedChange = { on = it; prefs.autoUpdateCheck = it })
+    }
+}
+
+@Composable
+private fun RecentBlocked(log: List<BlockLog.Entry>, onAll: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("最近拒否した着信", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (log.isNotEmpty()) TextButton(onClick = onAll) { Text("すべて見る") }
+        }
+        if (log.isEmpty()) {
+            Text("まだありません", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            log.take(5).forEach { BlockedRow(it) }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun BlockedRow(e: BlockLog.Entry, actions: (@Composable () -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (e.reason == ScreeningService.REASON_HIDDEN) Icons.Filled.VisibilityOff else Icons.Filled.Public,
+                null, tint = AlertRed, modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(e.number, fontWeight = FontWeight.Medium)
+                val reason = if (e.reason == ScreeningService.REASON_HIDDEN) "非通知" else "海外（${NumberClassifier.regionName(e.region) ?: "不明"}）"
+                Text("${formatWhen(e.time)} ・ $reason", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        actions?.invoke()
+    }
+}
+
+@Composable
+private fun NavRow(title: String, desc: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            if (desc != null) Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+    }
+}
+
+// ================= 拒否した着信 =================
+
+@Composable
+private fun BlockedPage() {
+    val ctx = LocalContext.current
+    var reload by remember { mutableIntStateOf(0) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val list by produceState(emptyList<BlockLog.Entry>(), reload) { value = withContext(Dispatchers.IO) { BlockLog.list(ctx) } }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("記録をすべて消しますか") },
+            confirmButton = { TextButton(onClick = { BlockLog.clear(ctx); confirmClear = false; reload++ }) { Text("消す") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("やめる") } },
+        )
+    }
+    if (list.isEmpty()) {
+        Text("自動で拒否した着信はありません", Modifier.padding(24.dp))
+        return
+    }
+    LazyColumn {
+        item {
+            Text(
+                "知り合いなのに拒否されていたら「許可リストに追加」を押すと、次から拒否しません。",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
+            )
+        }
+        items(list) { e ->
+            BlockedRow(e) {
+                if (e.reason == ScreeningService.REASON_FOREIGN) {
+                    Row(Modifier.padding(start = 22.dp)) {
+                        TextButton(onClick = {
+                            val p = Prefs(ctx)
+                            p.allowList = p.allowList + e.number
+                            Toast.makeText(ctx, "許可リストに追加しました", Toast.LENGTH_SHORT).show()
+                        }) { Text("許可リストに追加") }
+                        TextButton(onClick = { tryStart(ctx, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", e.number, null))) }) { Text("かけ直す") }
+                    }
+                }
+            }
+            HorizontalDivider()
+        }
+        item {
+            TextButton(onClick = { confirmClear = true }, Modifier.padding(8.dp)) { Text("記録をすべて消す") }
+        }
+    }
+}
+
+// ================= 許可リスト =================
+
+@Composable
+private fun AllowListPage() {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    var list by remember { mutableStateOf(prefs.allowList.sorted()) }
+    var input by remember { mutableStateOf("") }
+    Column(Modifier.padding(16.dp)) {
+        Text(
+            "ここにある番号は、海外の番号でも拒否しません。電話帳に登録した番号は、ここに入れなくても拒否しません。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("+1 202 555 0100") }, singleLine = true)
+            Button(onClick = {
+                val n = NumberClassifier.normalize(input, homeRegion(ctx))
+                if (n.isNotBlank()) {
+                    prefs.allowList = prefs.allowList + n
+                    list = prefs.allowList.sorted()
+                    input = ""
+                }
+            }, Modifier.padding(start = 8.dp)) { Text("追加") }
+        }
+        LazyColumn {
+            items(list) { n ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(n, Modifier.weight(1f))
+                    IconButton(onClick = {
+                        prefs.allowList = prefs.allowList - n
+                        list = prefs.allowList.sorted()
+                    }) { Icon(Icons.Filled.Delete, "削除") }
+                }
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+// ================= このアプリについて =================
+
+@Composable
+private fun AboutPage() {
+    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+        Text("あんしん電話 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Text("詐欺電話から身を守るための「着信の見張り役」です。電話をかける・受ける・録音は、いつもの電話アプリで行います。")
+        Spacer(Modifier.height(8.dp))
+        Text("・電話帳にない海外番号からの着信を自動で拒否")
+        Text("・電話帳にない番号からの着信で注意と録音のすすめ")
+        Text("・非通知の拒否（オンにしたとき）")
+        Spacer(Modifier.height(12.dp))
+        Text("着信の番号と電話帳だけを端末の中で調べます。通話の内容や番号をどこかへ送ることはありません（アップデートの確認で GitHub に接続するだけです）。", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(12.dp))
+        Text("使っている部品", style = MaterialTheme.typography.titleSmall)
+        Text("libphonenumber（Apache License 2.0）、AndroidX・Jetpack Compose（Apache License 2.0）", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        Text("配布元：github.com/${Updater.REPO}", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+// ================= 共通 =================
+
+fun tryStart(ctx: android.content.Context, intent: Intent) {
+    try {
+        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        Toast.makeText(ctx, "開けるアプリがありません", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun formatWhen(time: Long): String {
+    val now = Calendar.getInstance()
+    val t = Calendar.getInstance().apply { timeInMillis = time }
+    val hm = SimpleDateFormat("H:mm", Locale.JAPAN).format(Date(time))
+    if (now.get(Calendar.YEAR) == t.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == t.get(Calendar.DAY_OF_YEAR)) return "今日 $hm"
+    now.add(Calendar.DAY_OF_YEAR, -1)
+    if (now.get(Calendar.YEAR) == t.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == t.get(Calendar.DAY_OF_YEAR)) return "昨日 $hm"
+    val sameYear = Calendar.getInstance().get(Calendar.YEAR) == t.get(Calendar.YEAR)
+    return SimpleDateFormat(if (sameYear) "M/d H:mm" else "yyyy/M/d H:mm", Locale.JAPAN).format(Date(time))
+}
