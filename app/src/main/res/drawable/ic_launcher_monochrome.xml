@@ -1,9 +1,0 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- テーマアイコン用（1色）：盾の中を地球と斜線の形にくり抜く -->
-    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-        android:pathData="M54,24 L77,32.5 L77,51 C77,66 67,78 54,84 C41,78 31,66 31,51 L31,32.5 Z M54,41 A12,12 0 1,0 54.01,41 Z" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:strokeLineCap="round"
-        android:pathData="M44,62 L64,44" />
-</vector>

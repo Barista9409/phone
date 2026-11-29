@@ -1,21 +1,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.08" android:scaleY="1.08">
-    <!-- 盾（白） -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M54,24 L77,32.5 L77,51 C77,66 67,78 54,84 C41,78 31,66 31,51 L31,32.5 Z" />
-    <!-- 地球（紺の線） -->
-    <path android:strokeColor="#1B2A4A" android:strokeWidth="2.6" android:fillColor="#00000000"
-        android:pathData="M54,39 A14,14 0 1,0 54.01,39 Z" />
-    <path android:strokeColor="#1B2A4A" android:strokeWidth="2.2" android:fillColor="#00000000"
-        android:pathData="M54,39 A6.5,14 0 1,0 54.01,39 Z" />
-    <path android:strokeColor="#1B2A4A" android:strokeWidth="2.2"
-        android:pathData="M40,53 L68,53 M42,46 L66,46 M42,60 L66,60" />
-    <!-- 斜線（白で縁取りした赤） -->
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="8" android:strokeLineCap="round"
-        android:pathData="M42.5,64.5 L65.5,41.5" />
-    <path android:strokeColor="#E53935" android:strokeWidth="4.5" android:strokeLineCap="round"
-        android:pathData="M42.5,64.5 L65.5,41.5" />
+    <!-- 盾 -->
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.22"
+        android:pathData="M54,24 L78,33 L78,52 C78,68 67,80 54,85 C41,80 30,68 30,52 L30,33 Z" />
+    <!-- 受話器 -->
+    <group android:translateX="36" android:translateY="36" android:scaleX="1.5" android:scaleY="1.5">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z" />
     </group>
 </vector>

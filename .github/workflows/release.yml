@@ -80,4 +80,4 @@ jobs:
             if [ -n "$PREV" ]; then git log --no-merges --pretty='- %s' "$PREV"..HEAD; else git log --no-merges --pretty='- %s' -20; fi
           } > notes.md
           gh release create "v$V" out/Phone-v$V.apk out/Phone.apk out/Phone.apk.sha256 \
-            --title "海外電話ガード v$V" --notes-file notes.md --target "$GITHUB_SHA" --latest
+            --title "着信ガード v$V" --notes-file notes.md --target "$GITHUB_SHA" --latest

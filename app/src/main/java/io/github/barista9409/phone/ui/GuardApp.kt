@@ -109,7 +109,7 @@ fun GuardApp(activity: MainActivity) {
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(page?.title ?: "海外電話ガード") },
+            title = { Text(page?.title ?: "着信ガード") },
             navigationIcon = {
                 if (page != null) IconButton(onClick = { page = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
             },
@@ -587,7 +587,7 @@ private fun AllowListPage() {
 @Composable
 private fun AboutPage() {
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
-        Text("海外電話ガード ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        Text("着信ガード ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
         Text("海外からの着信（+1 など）を、鳴る前に自動でブロックするアプリです。電話をかける・受ける・録音は、いつもの電話アプリで行います。国内の着信はそのまま受けられます。")
         Spacer(Modifier.height(8.dp))
