@@ -22,9 +22,8 @@ class PhoneInCallService : InCallService() {
         super.onCallAdded(call)
         CallManager.service = this
         CallManager.onAdded(this, call)
-        if (call.stateCompat() != Call.STATE_RINGING) {
-            InCallActivity.start(this)
-        }
+        // 着信も含めて通話画面を全画面で開く（InCallService はシステムに結び付いているので裏からでも開ける）
+        InCallActivity.start(this)
         CallNotifier.update(this)
     }
 

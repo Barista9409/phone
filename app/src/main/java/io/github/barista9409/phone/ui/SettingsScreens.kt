@@ -166,6 +166,14 @@ private fun SettingsMain(resume: Int, onOpen: (Page) -> Unit, onCheckUpdate: () 
             LinkRow("既定の電話アプリにする", "着信拒否・録音・通話画面を使うのに必要です") { activity.requestDefaultDialer() }
         }
 
+        if (android.os.Build.VERSION.SDK_INT >= 34 &&
+            !ctx.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+        ) {
+            LinkRow("⚠ 着信を全画面で表示する許可がありません", "画面が消えているときの着信が全画面になりません。タップして許可してください") {
+                tryStart(ctx, Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + ctx.packageName)))
+            }
+        }
+
         SectionTitle("着信拒否")
         if (isDefault && !CallActions.isScreeningApp(ctx)) {
             LinkRow("⚠ 着信の選別アプリにする", "ほかのアプリが着信の選別をしているため、自動拒否が動きません。タップして、このアプリに切り替えてください") {

@@ -66,8 +66,8 @@ object Notifications {
     fun post(ctx: Context, id: Int, n: Notification) {
         try {
             ctx.getSystemService(NotificationManager::class.java).notify(id, n)
-        } catch (e: SecurityException) {
-            // 通知の権限がない
+        } catch (e: Exception) {
+            // 通知の権限がない・システムに断られた。通知が出せなくても落ちないようにする
         }
     }
 

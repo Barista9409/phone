@@ -13,7 +13,13 @@ import io.github.barista9409.phone.R
 /** 着信・通話中の通知 */
 object CallNotifier {
 
-    fun update(ctx: Context) {
+    fun update(ctx: Context) = try {
+        updateInner(ctx)
+    } catch (e: Exception) {
+        // 通知で失敗しても通話は続ける
+    }
+
+    private fun updateInner(ctx: Context) {
         val p = CallManager.primary()
         if (p == null || p.isEnded) {
             cancel(ctx)
@@ -94,12 +100,8 @@ object CallNotifier {
         if (p.connectTime > 0) {
             b.setUsesChronometer(true).setWhen(p.connectTime)
         }
-        if (Build.VERSION.SDK_INT >= 31) {
-            val person = Person.Builder().setName(p.title).setImportant(true).build()
-            b.setStyle(Notification.CallStyle.forOngoingCall(person, hangup))
-        } else {
-            b.addAction(Notification.Action.Builder(null, "通話を終了", hangup).build())
-        }
+        // CallStyle の「通話中」は前景サービスでないと Android 12 以降で断られて落ちるので、普通の通知にする
+        b.addAction(Notification.Action.Builder(null, "通話を終了", hangup).build())
         return b.build()
     }
 }
