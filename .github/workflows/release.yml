@@ -1,0 +1,80 @@
+name: Release
+
+# 版を出す：VERSION を書き換えて main に push するか、Actions の画面から手動で実行する
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [VERSION]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # 署名鍵の SHA-256 指紋（公開してよい値）。違う鍵で署名した APK は出さない
+      EXPECTED_CERT_SHA256: 294d2bbf95862de64ad23aa32ac26ee7dd2536abe49cd91967cd6bf6c0e01981
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 版番号を読む
+        id: ver
+        run: |
+          V=$(tr -d ' \n\r' < VERSION)
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION の形が違います: $V"; exit 1; }
+          if git rev-parse "v$V" >/dev/null 2>&1; then echo "::error::v$V はもう出しています。VERSION を上げてください"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: 署名鍵を用意する
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Secrets の KEYSTORE_BASE64 が登録されていません"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: テストとビルド
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+
+      - name: 署名を確かめる
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" | grep 'Signer #1 certificate SHA-256' | awk '{print $NF}')
+          if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then echo "::error::署名鍵が違います: $ACTUAL"; exit 1; fi
+
+      - name: Release を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/Phone-v$V.apk"
+          cp app/build/outputs/apk/release/app-release.apk out/Phone.apk
+          (cd out && sha256sum Phone.apk | awk '{print $1}' > Phone.apk.sha256)
+          PREV=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          {
+            echo "## 変更点"
+            if [ -n "$PREV" ]; then git log --no-merges --pretty='- %s' "$PREV"..HEAD; else git log --no-merges --pretty='- %s' -20; fi
+          } > notes.md
+          gh release create "v$V" out/Phone-v$V.apk out/Phone.apk out/Phone.apk.sha256 \
+            --title "あんしん電話 v$V" --notes-file notes.md --target "$GITHUB_SHA" --latest

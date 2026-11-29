@@ -1,0 +1,41 @@
+package io.github.barista9409.phone.call
+
+import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.InCallService
+
+/** 既定の電話アプリとして、システムから通話を受け取るサービス */
+class PhoneInCallService : InCallService() {
+
+    override fun onCreate() {
+        super.onCreate()
+        CallManager.service = this
+    }
+
+    override fun onDestroy() {
+        if (CallManager.service === this) CallManager.service = null
+        CallNotifier.cancel(this)
+        super.onDestroy()
+    }
+
+    override fun onCallAdded(call: Call) {
+        super.onCallAdded(call)
+        CallManager.service = this
+        CallManager.onAdded(this, call)
+        if (call.stateCompat() != Call.STATE_RINGING) {
+            InCallActivity.start(this)
+        }
+        CallNotifier.update(this)
+    }
+
+    override fun onCallRemoved(call: Call) {
+        super.onCallRemoved(call)
+        CallManager.onRemoved(call)
+        CallNotifier.update(this)
+    }
+
+    @Deprecated("Android 14 で非推奨だが、すべての版で動く")
+    override fun onCallAudioStateChanged(audioState: CallAudioState?) {
+        CallManager.audioState.value = audioState
+    }
+}
