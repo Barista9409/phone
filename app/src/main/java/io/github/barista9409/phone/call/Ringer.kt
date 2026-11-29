@@ -4,7 +4,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.Ringtone
+import android.media.AudioDeviceInfo
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -23,7 +24,7 @@ import android.provider.Settings
  * - おやすみモード：許可された相手（Android 13 以降で判定）以外は鳴らさない
  */
 object Ringer {
-    private var ringtone: Ringtone? = null
+    private var player: MediaPlayer? = null
     private var vibrating = false
     private var ringingKey: String? = null
     private var silenced = false
@@ -67,28 +68,60 @@ object Ringer {
 
     @Synchronized
     private fun stop(ctx: Context) {
-        try { ringtone?.stop() } catch (_: Exception) {}
-        ringtone = null
+        try { player?.stop() } catch (_: Exception) {}
+        try { player?.release() } catch (_: Exception) {}
+        player = null
         if (vibrating) {
             try { vibrator(ctx)?.cancel() } catch (_: Exception) {}
             vibrating = false
         }
     }
 
+    /**
+     * 着信音。機種によっては受話口から鳴ってしまうので、イヤホン類がつながっていなければ
+     * 本体のスピーカー（外側）を指定して鳴らす。
+     */
     private fun playRingtone(ctx: Context) {
         try {
             val uri = RingtoneManager.getActualDefaultRingtoneUri(ctx, RingtoneManager.TYPE_RINGTONE)
                 ?: Settings.System.DEFAULT_RINGTONE_URI
-            val r = RingtoneManager.getRingtone(ctx, uri) ?: return
-            r.audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            r.isLooping = true
-            r.play()
-            ringtone = r
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            try {
+                mp.setDataSource(ctx, uri)
+            } catch (e: Exception) {
+                mp.reset()
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                )
+                mp.setDataSource(ctx, Settings.System.DEFAULT_RINGTONE_URI)
+            }
+            mp.isLooping = true
+            speakerDevice(ctx)?.let { mp.setPreferredDevice(it) }
+            mp.prepare()
+            mp.start()
+            player = mp
         } catch (_: Exception) {
         }
+    }
+
+    /** イヤホン・ヘッドセットがなければ本体スピーカー */
+    private fun speakerDevice(ctx: Context): AudioDeviceInfo? {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val headset = outs.any {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+        if (headset) return null
+        return outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     }
 
     private fun vibrator(ctx: Context): Vibrator? =
