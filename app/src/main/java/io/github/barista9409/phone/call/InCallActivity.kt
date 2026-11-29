@@ -118,6 +118,17 @@ class InCallActivity : ComponentActivity() {
         handleAction(intent)
     }
 
+    /** 着信中に音量ボタンを押したら着信音を止める（標準の電話アプリと同じ） */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            CallManager.calls.value.any { it.isRinging }
+        ) {
+            Ringer.silence(this)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onResume() {
         super.onResume()
         CallNotifier.screenVisible = true
