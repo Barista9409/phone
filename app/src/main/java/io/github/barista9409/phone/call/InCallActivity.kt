@@ -323,6 +323,12 @@ private fun CallHeader(p: CallInfo, rec: CallRecorder.State) {
             Spacer(Modifier.width(6.dp))
             Text("録音中 ${formatDuration(now - rec.startedAt)}（${rec.sourceLabel}）", color = RecordRed)
         }
+        if (rec.silent) {
+            Text(
+                "⚠ 音が入っていません。設定 → 録音 の「ユーザー補助をオンにする」が必要です",
+                color = RecordRed, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

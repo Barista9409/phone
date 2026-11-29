@@ -55,13 +55,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import io.github.barista9409.phone.BuildConfig
 import io.github.barista9409.phone.MainActivity
 import io.github.barista9409.phone.call.CallActions
 import io.github.barista9409.phone.data.Prefs
 import io.github.barista9409.phone.data.homeRegion
-import io.github.barista9409.phone.recording.CallRecorder
+import io.github.barista9409.phone.recording.CallRecordAccessibilityService
+import io.github.barista9409.phone.recording.RecordingStore
 import io.github.barista9409.phone.screening.BlockLog
 import io.github.barista9409.phone.screening.NumberClassifier
 import io.github.barista9409.phone.screening.ScreeningService
@@ -69,7 +69,6 @@ import io.github.barista9409.phone.update.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,7 +153,8 @@ private fun SettingsMain(resume: Int, onOpen: (Page) -> Unit, onCheckUpdate: () 
     var autoUpdate by remember { mutableStateOf(prefs.autoUpdateCheck) }
     val isDefault by activity.isDefaultDialer
     val blockedCount by produceState(0, resume) { value = withContext(Dispatchers.IO) { BlockLog.list(ctx).size } }
-    val recCount by produceState(0, resume) { value = withContext(Dispatchers.IO) { CallRecorder.list(ctx).size } }
+    val recCount by produceState(0, resume) { value = withContext(Dispatchers.IO) { RecordingStore.list(ctx).size } }
+    val a11yOn = remember(resume) { CallRecordAccessibilityService.isEnabled(ctx) }
 
     Column(Modifier.verticalScroll(rememberScrollState())) {
         SectionTitle("既定の電話アプリ")
@@ -197,6 +197,22 @@ private fun SettingsMain(resume: Int, onOpen: (Page) -> Unit, onCheckUpdate: () 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
+        if (a11yOn) {
+            LinkRow("✓ 通話録音のユーザー補助はオンです", "通話中も相手と自分の声を録音できます")  {
+                tryStart(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        } else {
+            LinkRow(
+                "⚠ ユーザー補助をオンにする（録音に必要）",
+                "Android は通話中のマイク録音を無音にします。ユーザー補助の「あんしん電話（通話録音）」をオンにすると録音できます。" +
+                    "「制限付き設定」と出てオンにできないときは、アプリ情報の右上 ⋮ →「制限付き設定を許可」を押してから、もう一度オンにしてください",
+            ) {
+                tryStart(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            LinkRow("アプリ情報を開く（制限付き設定の許可）") {
+                tryStart(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+            }
+        }
         SwitchRow(
             "録音中はスピーカーにする",
             "Android の制限で通話の音声は直接録れないため、相手の声はスピーカーから出してマイクで録ります。オフにすると自分の声だけになることがあります",
@@ -217,7 +233,7 @@ private fun SettingsMain(resume: Int, onOpen: (Page) -> Unit, onCheckUpdate: () 
             "まず通話音声そのものを試し、だめならマイクに切り替えます。多くの機種では使えません。録音が無音になるときはオフにしてください",
             voiceCall,
         ) { voiceCall = it; prefs.recordVoiceCallSource = it }
-        LinkRow("録音の一覧", "$recCount 件") { onOpen(Page.RECORDINGS) }
+        LinkRow("録音の一覧", "$recCount 件 ・ 保存場所：内部ストレージ/${RecordingStore.folder}") { onOpen(Page.RECORDINGS) }
 
         SectionTitle("キーパッド")
         SwitchRow("キーパッドの音", null, tones) { tones = it; prefs.dialpadTones = it }
@@ -348,10 +364,10 @@ private fun BlockedNumbersPage() {
 private fun RecordingsPage() {
     val ctx = LocalContext.current
     var reload by remember { mutableIntStateOf(0) }
-    val files by produceState(emptyList<File>(), reload) { value = withContext(Dispatchers.IO) { CallRecorder.list(ctx) } }
-    var playing by remember { mutableStateOf<File?>(null) }
+    val items by produceState(emptyList<RecordingStore.Item>(), reload) { value = withContext(Dispatchers.IO) { RecordingStore.list(ctx) } }
+    var playing by remember { mutableStateOf<Uri?>(null) }
     val player = remember { mutableStateOf<MediaPlayer?>(null) }
-    var confirmDelete by remember { mutableStateOf<File?>(null) }
+    var confirmDelete by remember { mutableStateOf<RecordingStore.Item?>(null) }
     DisposableEffect(Unit) { onDispose { player.value?.release() } }
 
     fun stop() {
@@ -360,59 +376,74 @@ private fun RecordingsPage() {
         playing = null
     }
 
-    confirmDelete?.let { f ->
+    confirmDelete?.let { item ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("録音を削除しますか") },
-            text = { Text(f.nameWithoutExtension) },
-            confirmButton = { TextButton(onClick = { if (playing == f) stop(); f.delete(); confirmDelete = null; reload++ }) { Text("削除") } },
+            text = { Text(item.name) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (playing == item.uri) stop()
+                    if (!RecordingStore.delete(ctx, item)) Toast.makeText(ctx, "削除できません（ファイルアプリで消してください）", Toast.LENGTH_LONG).show()
+                    confirmDelete = null
+                    reload++
+                }) { Text("削除") }
+            },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("やめる") } },
         )
     }
 
-    if (files.isEmpty()) {
+    Text(
+        "保存場所：内部ストレージ/${RecordingStore.folder}\nファイルアプリ（「録音」や「音楽」）からも見られます。アプリを消しても残ります。",
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
+    )
+    if (items.isEmpty()) {
         Text("録音はありません", Modifier.padding(24.dp))
         return
     }
-    Text(
-        "録音はこのアプリの中に保存されます。アプリを消すと録音も消えるので、残したいものは「共有」で保存してください。",
-        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
-    )
     LazyColumn {
-        items(files, key = { it.name }) { f ->
-            val parts = f.nameWithoutExtension.split("_")
-            val date = if (parts.size >= 2) "${parts[0].substring(0, 4)}/${parts[0].substring(4, 6)}/${parts[0].substring(6, 8)} ${parts[1].substring(0, 2)}:${parts[1].substring(2, 4)}" else ""
+        items(items, key = { it.uri.toString() }) { item ->
+            val base = item.name.removeSuffix(".m4a")
+            val parts = base.split("_")
+            val date = if (parts.size >= 2 && parts[0].length == 8 && parts[1].length >= 4) {
+                "${parts[0].substring(0, 4)}/${parts[0].substring(4, 6)}/${parts[0].substring(6, 8)} ${parts[1].substring(0, 2)}:${parts[1].substring(2, 4)}"
+            } else formatWhen(item.date)
             val who = parts.drop(2).reversed().joinToString(" ")
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = {
-                    if (playing == f) {
+                    if (playing == item.uri) {
                         stop()
                     } else {
                         stop()
                         try {
                             player.value = MediaPlayer().apply {
-                                setDataSource(f.absolutePath)
+                                setAudioAttributes(
+                                    android.media.AudioAttributes.Builder()
+                                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                        .build(),
+                                )
+                                setDataSource(ctx, item.uri)
                                 setOnCompletionListener { stop() }
                                 prepare()
                                 start()
                             }
-                            playing = f
+                            playing = item.uri
                         } catch (e: Exception) {
                             Toast.makeText(ctx, "再生できません", Toast.LENGTH_SHORT).show()
                         }
                     }
-                }) { Icon(if (playing == f) Icons.Filled.Pause else Icons.Filled.PlayArrow, "再生") }
+                }) { Icon(if (playing == item.uri) Icons.Filled.Pause else Icons.Filled.PlayArrow, "再生") }
                 Column(Modifier.weight(1f)) {
-                    Text(who.ifBlank { f.name })
-                    Text("$date ・ ${f.length() / 1024} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(who.ifBlank { item.name })
+                    Text("$date ・ ${item.size / 1024} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = {
-                    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
-                    val send = Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+                    val send = Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, item.uri)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     tryStart(ctx, Intent.createChooser(send, "録音を共有"))
                 }) { Icon(Icons.Filled.Share, "共有") }
-                IconButton(onClick = { confirmDelete = f }) { Icon(Icons.Filled.Delete, "削除") }
+                IconButton(onClick = { confirmDelete = item }) { Icon(Icons.Filled.Delete, "削除") }
             }
             HorizontalDivider()
         }
