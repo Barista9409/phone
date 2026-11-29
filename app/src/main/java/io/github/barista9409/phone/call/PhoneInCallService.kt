@@ -25,8 +25,15 @@ class PhoneInCallService : InCallService() {
         CallManager.onAdded(this, call)
         // 着信も含めて通話画面を全画面で開く（InCallService はシステムに結び付いているので裏からでも開ける）
         InCallActivity.start(this)
-        CallNotifier.update(this)
+        if (call.stateCompat() == Call.STATE_RINGING) {
+            // 着信画面が開くのを少し待ってから通知を出す（開いていればポップアップを出さない）
+            handler.postDelayed({ CallNotifier.update(this) }, 600)
+        } else {
+            CallNotifier.update(this)
+        }
     }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)

@@ -118,6 +118,18 @@ class InCallActivity : ComponentActivity() {
         handleAction(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        CallNotifier.screenVisible = true
+        CallManager.service?.let { CallNotifier.update(it) }
+    }
+
+    override fun onPause() {
+        CallNotifier.screenVisible = false
+        CallManager.service?.let { CallNotifier.update(it) }
+        super.onPause()
+    }
+
     override fun onDestroy() {
         releaseProximity()
         super.onDestroy()

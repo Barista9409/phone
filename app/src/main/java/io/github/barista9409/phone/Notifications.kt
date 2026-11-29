@@ -11,6 +11,7 @@ import io.github.barista9409.phone.screening.NumberClassifier
 
 object Notifications {
     const val CH_INCOMING = "incoming"
+    const val CH_INCOMING_QUIET = "incoming_quiet"
     const val CH_ONGOING = "ongoing"
     const val CH_BLOCKED = "blocked"
     const val CH_RECORDING = "recording"
@@ -27,6 +28,12 @@ object Notifications {
             listOf(
                 // 着信音は Telecom が鳴らすので、通知の音はなし
                 NotificationChannel(CH_INCOMING, "着信", NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
+                // 着信画面を出しているときの着信の通知（ポップアップを出さない）
+                NotificationChannel(CH_INCOMING_QUIET, "着信（画面表示中）", NotificationManager.IMPORTANCE_LOW).apply {
                     setSound(null, null)
                     enableVibration(false)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC

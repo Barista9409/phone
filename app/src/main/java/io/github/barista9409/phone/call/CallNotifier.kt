@@ -12,6 +12,9 @@ import io.github.barista9409.phone.R
 
 /** 着信・通話中の通知 */
 object CallNotifier {
+    /** 通話画面が前に出ているか（出ていれば着信のポップアップは出さない） */
+    @Volatile var screenVisible = false
+    private var lastQuiet: Boolean? = null
 
     fun update(ctx: Context) = try {
         updateInner(ctx)
@@ -25,11 +28,22 @@ object CallNotifier {
             cancel(ctx)
             return
         }
-        val n = if (p.isRinging) incoming(ctx, p) else ongoing(ctx, p)
-        Notifications.post(ctx, Notifications.ID_CALL, n)
+        if (p.isRinging) {
+            val quiet = screenVisible
+            // チャンネルを変えるときは、出ているポップアップを消すため一度取り消す
+            if (lastQuiet != null && lastQuiet != quiet) cancel(ctx)
+            lastQuiet = quiet
+            Notifications.post(ctx, Notifications.ID_CALL, incoming(ctx, p, quiet))
+        } else {
+            lastQuiet = null
+            Notifications.post(ctx, Notifications.ID_CALL, ongoing(ctx, p))
+        }
     }
 
-    fun cancel(ctx: Context) = Notifications.cancel(ctx, Notifications.ID_CALL)
+    fun cancel(ctx: Context) {
+        lastQuiet = null
+        Notifications.cancel(ctx, Notifications.ID_CALL)
+    }
 
     private fun activityIntent(ctx: Context, code: Int, action: String?): PendingIntent =
         PendingIntent.getActivity(
@@ -54,12 +68,12 @@ object CallNotifier {
         return listOf(base, country).filter { it.isNotBlank() }.joinToString(" ・ ")
     }
 
-    private fun incoming(ctx: Context, p: CallInfo): Notification {
+    private fun incoming(ctx: Context, p: CallInfo, quiet: Boolean): Notification {
         val full = activityIntent(ctx, 1, null)
         val answer = activityIntent(ctx, 2, InCallActivity.ACTION_ANSWER)
         val answerRecord = activityIntent(ctx, 3, InCallActivity.ACTION_ANSWER_RECORD)
         val decline = broadcast(ctx, 4, CallActionReceiver.ACTION_DECLINE)
-        val b = Notification.Builder(ctx, Notifications.CH_INCOMING)
+        val b = Notification.Builder(ctx, if (quiet) Notifications.CH_INCOMING_QUIET else Notifications.CH_INCOMING)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(p.title)
             .setContentText(subtitle(p).ifBlank { "着信" })

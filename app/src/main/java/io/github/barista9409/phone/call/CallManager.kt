@@ -80,6 +80,8 @@ object CallManager {
             if (name != null) names[call] = name
             known[call] = name != null
             refresh()
+            // 名前が分かったら通知も出し直す
+            service?.let { CallNotifier.update(it) }
         }
         refresh()
     }
